@@ -46,6 +46,21 @@ services:
       timeout: 5s
       retries: 3
       start_period: 60s
+    labels:
+      # Traefik trial (Fase 1) — inerte salvo que el Traefik de prueba en
+      # /home/danfercf/projects/traefik-trial lo lea. No afecta a nginx ni
+      # al tráfico real.
+      - "traefik.enable=true"
+      - "traefik.http.routers.traccar-web.rule=Host(`gps.dfcfhub.org`)"
+      - "traefik.http.routers.traccar-web.entrypoints=websecure"
+      - "traefik.http.routers.traccar-web.tls=true"
+      - "traefik.http.routers.traccar-web.service=traccar-web"
+      - "traefik.http.services.traccar-web.loadbalancer.server.port=8082"
+      - "traefik.http.routers.traccar-osmand.rule=Host(`gps-in.dfcfhub.org`)"
+      - "traefik.http.routers.traccar-osmand.entrypoints=websecure"
+      - "traefik.http.routers.traccar-osmand.tls=true"
+      - "traefik.http.routers.traccar-osmand.service=traccar-osmand"
+      - "traefik.http.services.traccar-osmand.loadbalancer.server.port=5055"
     networks:
       - traccar-network
       - ghost-services
