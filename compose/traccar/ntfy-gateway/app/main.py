@@ -25,6 +25,7 @@ from fastapi import FastAPI, Request, HTTPException
 from .settings import Settings, load_settings
 from .rules import Rules, Alert
 from .scheduler import OfflineScheduler
+from .stale import StaleWatcher
 from .notify import Notifier, format_alert, format_token_alert
 from .state import State
 from .traccar_client import TraccarClient
@@ -147,6 +148,27 @@ def create_app(settings: Settings | None = None, rules: Rules | None = None,
         state=state,
     )
 
+    def fire_stale(info) -> None:
+        alert = Alert(key="stale_report", category=info.category,
+                      title="Silencio prolongado", device_name=info.device_name,
+                      device_key=info.device_key,
+                      payload={"last_update": info.last_update, "minutes": info.minutes,
+                               "position": info.position})
+        dispatch(alert)
+
+    def fire_stale_recovered(info) -> None:
+        alert = Alert(key="stale_recovered", category="info",
+                      title="Volvió a reportar", device_name=info.device_name,
+                      device_key=info.device_key,
+                      payload={"last_update": info.last_update, "silence_seconds": info.silence_seconds})
+        dispatch(alert)
+
+    stale_watcher = StaleWatcher(
+        stale_minutes=settings.stale_minutes, clock=clock, state=state,
+        traccar_client=traccar_client, rule_fn=rules.stale_report_rule,
+        on_fire=fire_stale, on_recovered=fire_stale_recovered,
+    )
+
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         cooldowns_restored = rules.cooldown_count()
@@ -163,9 +185,10 @@ def create_app(settings: Settings | None = None, rules: Rules | None = None,
 
         log.info(
             "gateway listo: perfiles=%s ventanas=%s cooldown=%dmin offline_sustained=%dmin "
-            "api_traccar=%s cooldowns_restaurados=%d",
+            "stale_report=%dmin(cada %ds) api_traccar=%s cooldowns_restaurados=%d",
             rules.profile_names(), rules.window_names(), settings.cooldown_minutes,
-            settings.offline_sustained_minutes, api_status, cooldowns_restored,
+            settings.offline_sustained_minutes, settings.stale_minutes, settings.stale_check_seconds,
+            api_status, cooldowns_restored,
         )
 
         async def periodic_scheduler():
@@ -187,7 +210,16 @@ def create_app(settings: Settings | None = None, rules: Rules | None = None,
                 except Exception:
                     log.exception("sent_log: error en la purga periódica")
 
-        tasks = [asyncio.create_task(periodic_scheduler()), asyncio.create_task(periodic_purge())]
+        async def periodic_stale_check():
+            while True:
+                await asyncio.sleep(settings.stale_check_seconds)
+                try:
+                    await stale_watcher.check()
+                except Exception:
+                    log.exception("stale_report: error en el ciclo periódico")
+
+        tasks = [asyncio.create_task(periodic_scheduler()), asyncio.create_task(periodic_purge()),
+                 asyncio.create_task(periodic_stale_check())]
         yield
         for t in tasks:
             t.cancel()
@@ -203,6 +235,7 @@ def create_app(settings: Settings | None = None, rules: Rules | None = None,
     app.state.send_tasks = send_tasks
     app.state.state = state
     app.state.traccar_client = traccar_client
+    app.state.stale_watcher = stale_watcher
 
     def check_token(req: Request) -> None:
         auth = req.headers.get("authorization", "")

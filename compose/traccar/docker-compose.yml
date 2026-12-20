@@ -34,6 +34,7 @@ services:
       DATABASE_USER: traccar
       DATABASE_PASSWORD: ${TRACCAR_DB_PASSWORD}
       PROTOCOLS_ENABLE: osmand,h02
+      H02_TIMEOUT: ${H02_TIMEOUT:-180}
       WEB_URL: https://gps.dfcfhub.org
       EVENT_FORWARD_URL: http://traccar-ntfy:8080/event
       EVENT_FORWARD_HEADER: "Authorization: Bearer ${TRACCAR_NTFY_GATEWAY_TOKEN:?TRACCAR_NTFY_GATEWAY_TOKEN no definido en .env}"
@@ -62,6 +63,8 @@ services:
       NTFY_URL: ${NTFY_URL:-https://ntfy.sh}
       COOLDOWN_MINUTES: ${COOLDOWN_MINUTES:-10}
       OFFLINE_SUSTAINED_MINUTES: ${OFFLINE_SUSTAINED_MINUTES:-15}
+      STALE_MINUTES: ${STALE_MINUTES:-15}
+      STALE_CHECK_SECONDS: ${STALE_CHECK_SECONDS:-60}
       TRACCAR_URL: ${TRACCAR_URL:-http://traccar:8082}
       TRACCAR_API_TOKEN: ${TRACCAR_API_TOKEN:?TRACCAR_API_TOKEN no definido en .env}
       TRACCAR_SERVICE_USER: ${TRACCAR_SERVICE_USER:?TRACCAR_SERVICE_USER no definido en .env}

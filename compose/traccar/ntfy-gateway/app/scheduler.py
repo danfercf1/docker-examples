@@ -8,8 +8,9 @@ sobrevivir un reinicio del gateway.
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Callable, Optional
+
+from .tz import parse_iso
 
 log = logging.getLogger(__name__)
 
@@ -82,6 +83,8 @@ class OfflineScheduler:
             self._fire(p, after_restart=False)
 
     def _fire(self, p: _Pending, after_restart: bool) -> None:
+        if self._state:
+            self._mark_stale_notified(p)
         self._on_fire({
             "key": "offline_sustained",
             "category": self._category,
@@ -92,6 +95,16 @@ class OfflineScheduler:
             "position": p.last_position,
             "after_restart": after_restart,
         })
+
+    def _mark_stale_notified(self, p: _Pending) -> None:
+        """Marca en SQLite el episodio de silencio actual (lastUpdate ≈
+        fixTime de la última posición conocida), para que el vigilante de
+        stale_report (app/stale.py) no avise del mismo episodio otra vez."""
+        pos = p.last_position or {}
+        raw = pos.get("fixTime") or pos.get("deviceTime")
+        dt = parse_iso(raw)
+        if dt is not None:
+            self._state.set_stale_notified(p.device_key, dt.timestamp())
 
     # -- restauración al arrancar --------------------------------------------
     async def restore(self, traccar_client) -> None:
@@ -140,12 +153,5 @@ class OfflineScheduler:
             return False
         if status.get("status") == "online":
             return True
-        last_update = status.get("lastUpdate")
-        if last_update:
-            try:
-                ts = datetime.fromisoformat(last_update.replace("Z", "+00:00")).timestamp()
-                if ts > since:
-                    return True
-            except ValueError:
-                pass
-        return False
+        dt = parse_iso(status.get("lastUpdate"))
+        return dt is not None and dt.timestamp() > since

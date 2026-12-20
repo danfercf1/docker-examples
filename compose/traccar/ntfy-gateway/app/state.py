@@ -55,6 +55,12 @@ _SCHEMA_STEPS = [
         value TEXT NOT NULL
     );
     """,
+    """
+    CREATE TABLE stale_notified (
+        device_key TEXT PRIMARY KEY,
+        last_update REAL NOT NULL
+    );
+    """,
 ]
 
 
@@ -161,3 +167,21 @@ class State:
             self._conn.execute(
                 "INSERT OR REPLACE INTO kv_state (key, value) VALUES (?, ?)", (key, value)
             )
+
+    # -- stale_notified: episodio de silencio ya avisado por dispositivo ----
+    def set_stale_notified(self, device_key: str, last_update: float) -> None:
+        with self._conn:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO stale_notified (device_key, last_update) VALUES (?, ?)",
+                (device_key, last_update),
+            )
+
+    def get_stale_notified(self, device_key: str):
+        row = self._conn.execute(
+            "SELECT last_update FROM stale_notified WHERE device_key = ?", (device_key,)
+        ).fetchone()
+        return row["last_update"] if row else None
+
+    def clear_stale_notified(self, device_key: str) -> None:
+        with self._conn:
+            self._conn.execute("DELETE FROM stale_notified WHERE device_key = ?", (device_key,))

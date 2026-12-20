@@ -4,6 +4,8 @@
 # Se lee al arrancar: un cambio aquí requiere reiniciar el contenedor.
 # El cooldown (COOLDOWN_MINUTES) y los minutos de offline_sustained
 # (OFFLINE_SUSTAINED_MINUTES) se configuran por variables de entorno.
+# stale_report usa su propio umbral global, STALE_MINUTES (independiente de
+# offline_sustained: no depende de que Traccar emita deviceOffline).
 # El cooldown y los temporizadores de offline_sustained se persisten en
 # SQLite (STATE_DB): sobreviven a un reinicio del contenedor.
 
@@ -56,6 +58,14 @@ special:
   # aviso urgente si no llega ningún evento en N minutos tras un deviceOffline
   # (los eventos crudos deviceOnline/deviceOffline pueden seguir desactivados)
   offline_sustained: {enabled: true, category: urgent}
+  # aviso urgente si un dispositivo no deshabilitado no reporta en
+  # STALE_MINUTES minutos, por sondeo periódico a la API — NO depende de que
+  # Traccar detecte la desconexión ni emita ningún evento (cubre el caso de
+  # una conexión TCP que queda semiabierta, p.ej. el módem se cuelga sin
+  # cerrarla: ver docs/MANUAL-ADMIN.md). No duplica con offline_sustained si
+  # ambos corresponden al mismo episodio de silencio. Admite "during" y
+  # device_overrides como las demás reglas, pero no ntfyProfile.
+  stale_report: {enabled: true, category: urgent}
 
 # Ventanas horarias con nombre, evaluadas en America/La_Paz. "from"/"to" en
 # HH:MM; soportan cruzar la medianoche (from > to). Referenciadas desde

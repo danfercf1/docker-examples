@@ -11,6 +11,8 @@ class Settings:
     ntfy_topic_admin: str
     cooldown_minutes: int
     offline_sustained_minutes: int
+    stale_minutes: int
+    stale_check_seconds: int
     traccar_url: str
     traccar_api_token: str
     traccar_service_user: str
@@ -35,6 +37,8 @@ def load_settings(environ=None) -> Settings:
         ntfy_topic_admin=_required(env, "NTFY_TOPIC_ADMIN"),
         cooldown_minutes=int(env.get("COOLDOWN_MINUTES") or 10),
         offline_sustained_minutes=int(env.get("OFFLINE_SUSTAINED_MINUTES") or 15),
+        stale_minutes=int(env.get("STALE_MINUTES") or 15),
+        stale_check_seconds=int(env.get("STALE_CHECK_SECONDS") or 60),
         traccar_url=(env.get("TRACCAR_URL") or "http://traccar:8082").rstrip("/"),
         traccar_api_token=_required(env, "TRACCAR_API_TOKEN"),
         traccar_service_user=_required(env, "TRACCAR_SERVICE_USER"),

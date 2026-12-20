@@ -20,6 +20,8 @@ FAKE_SETTINGS = Settings(
     ntfy_topic_admin="admin-prueba",
     cooldown_minutes=10,
     offline_sustained_minutes=15,
+    stale_minutes=15,
+    stale_check_seconds=60,
     traccar_url="http://traccar.test",
     traccar_api_token="traccar-token-prueba",
     traccar_service_user="service@example.com",
@@ -94,10 +96,14 @@ class StubTraccarClient:
     """Sustituto en memoria de TraccarClient, sin HTTP (las pruebas de la
     llamada real a la API viven en test_traccar_client.py con MockTransport)."""
 
-    def __init__(self, device_map=None, has_cache=True, device_statuses=None):
+    def __init__(self, device_map=None, has_cache=True, device_statuses=None,
+                 all_devices=None, positions=None, api_down=False):
         self.device_map = device_map or {}
         self.has_cache = has_cache
         self.device_statuses = device_statuses or {}
+        self.all_devices = all_devices if all_devices is not None else []
+        self.positions = positions or {}
+        self.api_down = api_down
         self.calls = []
 
     async def get_recipients(self, device_key):
@@ -106,6 +112,12 @@ class StubTraccarClient:
 
     async def device_status(self, device_key):
         return self.device_statuses.get(device_key)
+
+    async def list_statuses(self):
+        return None if self.api_down else self.all_devices
+
+    async def get_position(self, position_id):
+        return self.positions.get(position_id)
 
 
 @pytest.fixture

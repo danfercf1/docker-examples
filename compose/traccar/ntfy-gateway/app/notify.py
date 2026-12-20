@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 import httpx
 
-from .tz import TZ
+from .tz import TZ, parse_iso
 
 log = logging.getLogger(__name__)
 
@@ -16,6 +16,7 @@ KNOTS_TO_KMH = 1.852
 def format_alert(alert) -> tuple:
     """Devuelve (title, body, click_url) para un Alert."""
     title = f"{alert.device_name}: {alert.title}"
+    pos = {}
     if alert.key == "offline_sustained":
         # payload dict del scheduler
         info = alert.payload
@@ -24,6 +25,16 @@ def format_alert(alert) -> tuple:
         if info.get("after_restart"):
             body += " Detectado tras un reinicio del gateway."
         pos = info.get("position") or {}
+    elif alert.key == "stale_report":
+        # payload dict de StaleWatcher (independiente de event.forward)
+        info = alert.payload
+        last = parse_iso(info.get("last_update"))
+        when = last.astimezone(TZ).strftime("%Y-%m-%d %H:%M") if last else "desconocida"
+        body = f"Sin reportar desde {when} (umbral: {info.get('minutes', '?')} min)."
+        pos = info.get("position") or {}
+    elif alert.key == "stale_recovered":
+        minutes = (alert.payload.get("silence_seconds") or 0) / 60.0
+        body = f"Volvió a reportar tras {minutes:.0f} min de silencio."
     else:
         event = alert.payload.get("event") or {}
         t = event.get("eventTime")

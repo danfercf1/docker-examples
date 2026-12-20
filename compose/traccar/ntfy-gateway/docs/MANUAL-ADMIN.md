@@ -149,6 +149,9 @@ que ya tenías:
 | `TRACCAR_CACHE_SECONDS` | no (300) | Cuánto tiempo se reutiliza el mapa dispositivo→usuarios antes de refrescarlo. |
 | `SENT_LOG_DAYS` | no (90) | Retención del historial de envíos (`sent_log`). |
 | `LOG_LEVEL` | no (INFO) | `DEBUG` para diagnosticar; nunca registra tokens ni temas de ntfy. |
+| `H02_TIMEOUT` | no (180) | Variable de **Traccar** (no del gateway): segundos de inactividad del protocolo H02 antes de cerrar la conexión. Ver §12. |
+| `STALE_MINUTES` | no (15) | Minutos sin reportar antes del aviso `stale_report`. Ver §12. |
+| `STALE_CHECK_SECONDS` | no (60) | Cada cuánto sondea `stale_report` la API de Traccar. Ver §12. |
 
 ### Migración desde `NTFY_TOPIC_ALERTS`
 
@@ -266,6 +269,17 @@ una hora no tiene formato `HH:MM` válido, o una categoría no es `urgent` ni
 `info`. Revisa los logs (`docker compose logs traccar-ntfy`) si el
 contenedor no levanta tras editar el YAML.
 
+La sección `special` (`offline_sustained`, `stale_report`,
+`moving_ignition_off`) se valida igual que `events`/`alarms` y admite
+`enabled`/`category`/`during`/`device_overrides`. **Ninguna regla de
+`special` admite `ntfyProfile`**: no se dispara a partir de un evento de
+Traccar del que leer el atributo del dispositivo (`offline_sustained`
+reacciona al evento `deviceOffline`, pero ya canceló/reprogramó antes de
+tener ese contexto; `stale_report` ni siquiera parte de un evento, sondea la
+API directamente). Es una limitación general de `special`, no algo
+particular de `stale_report` — no la cambies sin añadir esa plomería a las
+tres reglas por igual.
+
 ## 7. Qué hace el tema de respaldo (`NTFY_TOPIC_ADMIN`)
 
 Recibe:
@@ -359,6 +373,52 @@ configurado ese `uniqueId` en algún dispositivo de prueba y le hayas dado
 `http://localhost:8080` requiere estar dentro de la red del compose (por
 ejemplo con `docker compose exec traccar-ntfy sh -c "..."` o publicando el
 puerto temporalmente para la prueba).
+
+## 12. `offline_sustained` vs. `stale_report`: qué cubre cada uno
+
+El 2026-12-18, el SinoTrack ST-906L (protocolo H02, puerto 5013) dejó de
+reportar a las 13:56 UTC porque su módem se colgó **sin cerrar la conexión
+TCP**. Traccar no generó ningún evento (ni `deviceOffline` ni
+`deviceUnknown`) durante 2 días: la conexión quedó semiabierta y Traccar
+nunca se enteró de que el dispositivo había desaparecido. Como
+`offline_sustained` solo programa su aviso al recibir un `deviceOffline`,
+nunca llegó a avisar. De ahí las dos medidas, independientes entre sí:
+
+- **`H02_TIMEOUT` (Traccar, no el gateway).** Hace que Traccar cierre por sí
+  mismo cualquier conexión H02 sin datos durante más de `H02_TIMEOUT`
+  segundos (180 por defecto = 6 reportes perdidos del ST-906L, que reporta
+  cada 30 s incluso con el motor apagado). Al cerrarla, Traccar SÍ genera
+  `deviceOffline` — ver la cadena exacta en el código fuente de Traccar
+  6.16.0: `BasePipelineFactory` lee `h02.timeout` (clave
+  `Keys.PROTOCOL_TIMEOUT.withPrefix("h02")`, con fallback a
+  `server.timeout` si es 0) y añade un `IdleStateHandler(timeout, 0, 0)` a
+  la tubería; `MainEventHandler.userEventTriggered` captura el
+  `IdleStateEvent` resultante y cierra el canal; `channelInactive` llama a
+  `ConnectionManager.deviceDisconnected(channel, supportsOffline=true)`, que
+  llama a `updateDevice(deviceId, Device.STATUS_OFFLINE, null)`, y ahí se
+  genera el `Event(Event.TYPE_DEVICE_OFFLINE, deviceId)` que dispara
+  `event.forward` hacia este gateway. Esto hace que `offline_sustained`
+  vuelva a funcionar para este escenario exacto.
+- **`stale_report` (este gateway, independiente de Traccar).** Red de
+  seguridad para cualquier otro caso en que Traccar no llegue a generar
+  `deviceOffline` (un bug, un protocolo distinto sin timeout configurado, un
+  reinicio de Traccar que pierda el estado de la conexión, etc.). Cada
+  `STALE_CHECK_SECONDS` segundos (60 por defecto) consulta
+  `GET /api/devices?all=true` directamente y compara el `lastUpdate` de cada
+  dispositivo no deshabilitado contra `STALE_MINUTES` (15 por defecto). No
+  depende de ningún evento de Traccar ni de `event.forward`: es la única
+  medida que hubiera avisado en el incidente del 18-dic si `H02_TIMEOUT` no
+  hubiera existido.
+
+En resumen: `H02_TIMEOUT` ataca la causa (la conexión semiabierta) para que
+Traccar vuelva a detectar la desconexión por sí mismo; `stale_report` es la
+red de seguridad que avisa aunque Traccar nunca lo detecte, por el camino
+que sea. Un solo aviso por episodio de silencio (no se repite mientras el
+dispositivo siga callado); al volver a reportar tras un episodio avisado,
+llega un aviso `info` adicional ("Volvió a reportar") con la duración del
+silencio. Si ambos mecanismos corresponden al mismo episodio (mismo
+`lastUpdate`), `stale_report` detecta que `offline_sustained` ya avisó y no
+duplica.
 
 ## Limitación conocida: acceso solo por grupo
 

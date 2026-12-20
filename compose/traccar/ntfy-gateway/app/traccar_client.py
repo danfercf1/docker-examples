@@ -184,3 +184,29 @@ class TraccarClient:
             if device_key_of(device) == device_key:
                 return {"status": device.get("status"), "lastUpdate": device.get("lastUpdate")}
         return None
+
+    async def list_statuses(self) -> Optional[list]:
+        """Lista cruda de /api/devices (todos, excepto deshabilitados), para
+        el vigilante de silencio (stale_report). No usa la caché de
+        destinatarios (tiene otro propósito y otro TTL). None si la API no
+        responde (incluye 401/403, que además dispara la alerta de token)."""
+        try:
+            async with httpx.AsyncClient() as client:
+                devices = await self._get(client, "/api/devices", {"all": "true"})
+        except Exception as e:
+            log.warning("traccar: no se pudo consultar /api/devices para stale_report (%s)", e)
+            return None
+        return self._active_devices(devices)
+
+    async def get_position(self, position_id: Optional[int]) -> Optional[dict]:
+        """Última posición conocida de un dispositivo, para el cuerpo del
+        aviso de stale_report. None si no hay positionId o la API falla."""
+        if not position_id:
+            return None
+        try:
+            async with httpx.AsyncClient() as client:
+                positions = await self._get(client, "/api/positions", {"id": position_id})
+        except Exception as e:
+            log.warning("traccar: no se pudo consultar /api/positions?id=%s (%s)", position_id, e)
+            return None
+        return positions[0] if positions else None

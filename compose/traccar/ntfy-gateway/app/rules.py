@@ -50,6 +50,8 @@ TITLES = {
     "deviceInactive": "Dispositivo inactivo",
     "moving_ignition_off": "Moviéndose sin contacto",
     "offline_sustained": "Sin reportar",
+    "stale_report": "Silencio prolongado",
+    "stale_recovered": "Volvió a reportar",
 }
 
 
@@ -105,6 +107,8 @@ class Rules:
             self._validate_rule(f"events.{key}", rule)
         for key, rule in self._alarms.items():
             self._validate_rule(f"alarms.{key}", rule)
+        for key, rule in self._special.items():
+            self._validate_rule(f"special.{key}", rule)
         for pname, prules in (self._profiles or {}).items():
             for key, rule in prules.items():
                 self._validate_rule(f"profiles.{pname}.{key}", rule)
@@ -127,6 +131,20 @@ class Rules:
     def offline_sustained_rule(self) -> dict:
         """Regla especial offline_sustained (enabled/category), respetada por el scheduler."""
         return dict(self._special.get("offline_sustained", {}))
+
+    def stale_report_rule(self, device_key: str) -> dict:
+        """Regla especial stale_report (enabled/category/during), consultada
+        periódicamente por StaleWatcher — independiente de los eventos de
+        Traccar, así que no admite ntfyProfile (no hay payload del que
+        leerlo); sí admite override por dispositivo como events/alarms."""
+        rule = self._special.get("stale_report")
+        if not rule:
+            return {}
+        rule = dict(rule)
+        override = self._overrides.get(device_key, {}).get("stale_report")
+        if override:
+            rule.update(override)
+        return self._resolve_during(rule, {})
 
     def _window_contains(self, window_name: str, minutes: int) -> bool:
         start, end = self._windows[window_name]
